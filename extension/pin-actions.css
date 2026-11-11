@@ -1,0 +1,19 @@
+button[data-ripterest-download] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-height: 40px;
+  margin: 0 4px;
+  padding: 0 14px;
+  border: 1px solid #d5d5d5;
+  border-radius: 24px;
+  background: #fff;
+  color: #111;
+  font: 600 14px/1.2 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+button[data-ripterest-download]:hover { background: #efefef; }
+button[data-ripterest-download]:disabled { opacity: .5; cursor: default; }
+button[data-ripterest-download]:focus-visible { outline: 2px solid #111; outline-offset: 2px; }

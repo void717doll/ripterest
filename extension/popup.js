@@ -3,7 +3,7 @@
 
   const api = globalThis.browser || globalThis.chrome;
   const elements = {};
-  for (const id of ["cleanup", "scan", "collect", "collection-status", "count", "select-all", "select-none", "empty", "images", "notice", "download", "cancel-download", "download-status"]) {
+  for (const id of ["folder-mode", "folder-name", "folder-preview", "scan", "collect", "collection-status", "count", "select-all", "select-none", "empty", "images", "notice", "download", "cancel-download", "download-status"]) {
     elements[id] = document.getElementById(id);
   }
 
@@ -18,6 +18,7 @@
   let busy = false;
   let polling = false;
   let images = [];
+  let page = {};
   let selectNewImages = true;
   const selected = new Set();
   const previews = new Map();
@@ -62,6 +63,10 @@
   function renderCollection(result) {
     if (!result || !Array.isArray(result.images)) throw new Error("the page did not return an image list.");
     collectorRunning = result.running === true;
+    if (result.page && (page.url !== result.page.url || page.title !== result.page.title)) {
+      page = result.page;
+      refreshFolder().catch(error => notice(error.message));
+    }
     const nextImages = result.images.filter(image => imageUrl(image.url));
     const urls = new Set(nextImages.map(image => image.url));
     for (const [url, preview] of previews) {
@@ -158,25 +163,35 @@
     });
   }
   elements.download.addEventListener("click", () => action(async () => {
+    await saveFolder();
     const result = await api.runtime.sendMessage({
       type: "downloads.start",
-      images: images.filter(image => selected.has(image.url))
+      images: images.filter(image => selected.has(image.url)),
+      page
     });
     renderDownloads(result);
   }));
   elements["cancel-download"].addEventListener("click", () => action(async () => {
     renderDownloads(await api.runtime.sendMessage({ type: "downloads.stop" }));
   }));
-  elements.cleanup.addEventListener("change", () => action(async () => {
-    const enabled = elements.cleanup.checked;
-    try {
-      await api.storage.local.set({ cleanupEnabled: enabled });
-    } catch (error) {
-      elements.cleanup.checked = !enabled;
-      throw error;
-    }
-    if (ready) await api.tabs.sendMessage(tabId, { type: "cleanup.set", enabled });
-  }));
+  async function refreshFolder() {
+    elements["folder-name"].hidden = elements["folder-mode"].value !== "custom";
+    const result = await api.runtime.sendMessage({ type: "downloads.folder", page });
+    if (result?.folder) elements["folder-preview"].textContent = "downloads/" + result.folder + "/";
+    if (result?.error) notice(result.error);
+  }
+
+  async function saveFolder() {
+    await api.storage.local.set({
+      downloadFolderMode: elements["folder-mode"].value,
+      downloadFolderName: elements["folder-name"].value
+    });
+    await refreshFolder();
+  }
+
+  for (const id of ["folder-mode", "folder-name"]) {
+    elements[id].addEventListener("change", () => saveFolder().catch(error => notice(error.message)));
+  }
 
   async function poll() {
     if (polling || busy) return;
@@ -200,17 +215,19 @@
 
   async function open() {
     try {
-      const settings = await api.storage.local.get("cleanupEnabled");
-      elements.cleanup.checked = settings.cleanupEnabled !== false;
+      const settings = await api.storage.local.get(["downloadFolderMode", "downloadFolderName"]);
+      elements["folder-mode"].value = settings.downloadFolderMode === "custom" ? "custom" : "page";
+      elements["folder-name"].value = settings.downloadFolderName || "";
+      await refreshFolder();
       const [tab] = await api.tabs.query({ active: true, currentWindow: true });
       if (!tab || !isPinterest(tab.url)) {
         elements["collection-status"].textContent = "open a pinterest page to collect images.";
         return;
       }
       tabId = tab.id;
-      await api.scripting.executeScript({ target: { tabId }, files: ["content.js", "cleanup.js"] });
+      await api.scripting.insertCSS({ target: { tabId }, files: ["pin-actions.css"] });
+      await api.scripting.executeScript({ target: { tabId }, files: ["content.js", "pin-actions.js"] });
       ready = true;
-      await api.tabs.sendMessage(tabId, { type: "cleanup.set", enabled: elements.cleanup.checked });
       await collector("collector.scan");
     } catch (error) {
       ready = false;

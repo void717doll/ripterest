@@ -5,8 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const { imageSource, largestSource } = require("../extension/content.js");
-const { validateImageUrl, imageFilename, prepareImages, installDownloadManager } = require("../extension/background.js");
-const { installNetworkCleanup } = require("../extension/cleanup-network.js");
+const { safeName, pageFolder, downloadFolder, validateImageUrl, imageFilename, prepareImages, installDownloadManager } = require("../extension/background.js");
 
 const tests = [];
 function test(name, run) {
@@ -39,9 +38,10 @@ test("prefers the largest available image and retains its fallback", () => {
 function collector() {
   let listener;
   let nodes = [];
+  let pinNodes = [];
   let nextTimer = 1;
   const timers = new Map();
-  const location = { pathname: "/board/", search: "" };
+  const location = { pathname: "/board/", search: "", href: "https://www.pinterest.com/person/board/" };
   const window = {
     scrollX: 0, scrollY: 0, innerHeight: 800,
     scrollBy(x, y) { this.scrollY += y; },
@@ -49,7 +49,7 @@ function collector() {
   };
   const context = {
     URL, window, location,
-    document: { querySelectorAll: () => nodes, documentElement: { scrollHeight: 3000 } },
+    document: { title: "my board | Pinterest", querySelectorAll: selector => selector === "img" ? nodes : pinNodes, documentElement: { scrollHeight: 3000 } },
     chrome: { runtime: { onMessage: { addListener(fn) { listener = fn; } } } },
     MutationObserver: class { observe() {} disconnect() {} },
     setTimeout(fn) { const id = nextTimer++; timers.set(id, fn); return id; },
@@ -59,6 +59,8 @@ function collector() {
   return {
     window, location, timers,
     setNodes(value) { nodes = value; },
+    setPinNodes(value) { pinNodes = value; },
+    pinImage() { return window.__ripterestCollector.pinImage(); },
     send(type, extra = {}) {
       let result;
       listener({ type, ...extra }, {}, response => { result = response; });
@@ -144,7 +146,10 @@ function manager(stored) {
   const started = [];
   const cancelled = [];
   const api = {
-    runtime: { id: "test-extension", onMessage: { addListener(fn) { messageListener = fn; } } },
+    runtime: {
+      id: "test-extension", onMessage: { addListener(fn) { messageListener = fn; } },
+      getManifest() { return JSON.parse(fs.readFileSync(path.join(__dirname, "../extension/manifest.json"), "utf8")); }
+    },
     storage: { local: {
       async get(key) { return JSON.parse(JSON.stringify(storage)); },
       async set(value) { storage = JSON.parse(JSON.stringify({ ...storage, ...value })); }
@@ -267,208 +272,228 @@ test("worker restart recovers persisted pending downloads", async () => {
   assert.equal(state.running, true);
 });
 
-function cleanupElement(values = {}, testId = "", auth = false) {
-  const properties = new Map(Object.entries(values).map(([name, value]) => [name, { value, priority: "" }]));
-  const attributes = new Map();
-  return {
-    isConnected: true,
-    getAttribute(name) { return name === "data-test-id" ? testId : attributes.get(name) ?? null; },
-    setAttribute(name, value) { attributes.set(name, value); },
-    removeAttribute(name) { attributes.delete(name); },
-    hasAttribute(name) { return attributes.has(name); },
-    querySelector(selector) { return auth && selector.includes("password") ? {} : null; },
-    style: {
-      getPropertyValue(name) { return properties.get(name)?.value || ""; },
-      getPropertyPriority(name) { return properties.get(name)?.priority || ""; },
-      setProperty(name, value, priority = "") { properties.set(name, { value, priority }); },
-      removeProperty(name) { properties.delete(name); }
-    }
-  };
-}
+test("folder names cannot escape downloads or use reserved device names", () => {
+  for (const name of ["../../outside", "C:\\secret\\folder", "hidden/../folder", "a\u0000b"]) {
+    const folder = downloadFolder({ downloadFolderMode: "custom", downloadFolderName: name });
+    assert.ok(folder.startsWith("ripterest/"));
+    assert.equal(folder.split("/").length, 2);
+    assert.ok(!folder.includes("\\"));
+    assert.ok(!/[\x00-\x1f]/.test(folder));
+  }
+  assert.equal(safeName("..."), "page");
+  assert.equal(safeName("CON"), "_CON");
+  assert.equal(downloadFolder({ downloadFolderMode: "custom", downloadFolderName: "inspiration" }), "ripterest/inspiration");
+});
 
-async function cleanupPage(rootAvailable = true) {
-  let listener;
-  let observing = false;
-  const modal = cleanupElement({ display: "flex" }, "signup-modal");
-  modal.style.setProperty("display", "flex", "important");
-  const normalDialog = cleanupElement({ display: "block" });
-  const authDialog = cleanupElement({}, "", true);
-  const root = cleanupElement({ overflow: "hidden" });
-  const body = cleanupElement({ overflow: "clip" });
-  const video = cleanupElement();
-  video.tagName = "VIDEO";
-  video.paused = false;
-  video.pause = () => { video.paused = true; };
-  video.setAttribute("autoplay", "");
-  video.setAttribute("preload", "auto");
+test("page folders distinguish pages and ignore tracking parameters", () => {
+  const page = { title: "(12) cozy rooms | Pinterest", url: "https://www.pinterest.com/mia/rooms/?utm_source=one" };
+  const folder = pageFolder(page);
+  assert.ok(folder.startsWith("ripterest/cozy rooms-"));
+  assert.equal(pageFolder({ ...page, url: page.url.replace("one", "two") }), folder);
+  assert.notEqual(pageFolder({ ...page, url: "https://www.pinterest.com/mia/other/" }), folder);
+  assert.equal(pageFolder({ title: "cozy room | Pinterest", url: "https://www.pinterest.com/pin/123/" }), "ripterest/cozy room-123");
+  assert.notEqual(pageFolder({ url: "https://www.pinterest.com/search/pins/?q=cats" }), pageFolder({ url: "https://www.pinterest.com/search/pins/?q=dogs" }));
+});
+
+test("downloads use readable titles and the selected custom directory", async () => {
+  const queue = manager({ downloadFolderMode: "custom", downloadFolderName: "my board" });
+  await queue.send("downloads.start", { images: [{ url: original, title: "a cozy room", pinUrl: "https://www.pinterest.com/pin/123/" }] });
+  assert.equal(queue.started[0].filename, "ripterest/my board/00001-a cozy room-123.jpg");
+  assert.equal(queue.started[0].saveAs, false);
+});
+
+test("batch folder preview matches the actual per-page destination", async () => {
+  const queue = manager();
+  const page = { title: "rooms | Pinterest", url: "https://www.pinterest.com/mia/rooms/" };
+  const preview = await queue.send("downloads.folder", { page });
+  await queue.send("downloads.start", { images: jobs(1), page });
+  assert.ok(queue.started[0].filename.startsWith(preview.folder + "/"));
+});
+
+const pinSender = { id: "test-extension", frameId: 0, url: "https://www.pinterest.com/pin/123/", tab: { id: 4 } };
+
+test("inline downloads can join an active batch and preserve queue concurrency", async () => {
+  const queue = manager();
+  await queue.send("downloads.start", { images: jobs(3) });
+  const state = await queue.send("downloads.pin", { image: { url: original, fallbackUrl: large, title: "cozy room", pinUrl: pinSender.url }, pageTitle: "cozy room | Pinterest" }, pinSender);
+  assert.equal(state.total, 4);
+  assert.equal(queue.started.length, 3);
+  assert.ok(state.filename.startsWith("ripterest/cozy room-123/"));
+  queue.finish(1);
+  await queue.send("downloads.status");
+  assert.equal(queue.started.length, 4);
+  assert.equal(queue.started[3].url, original);
+});
+
+test("inline downloads reject foreign pages, frames, and queue-control requests", async () => {
+  const queue = manager();
+  for (const sender of [
+    { ...pinSender, url: "https://www.pinterest.com.evil.test/pin/123/" },
+    { ...pinSender, url: "https://www.pinterest.com/home/" },
+    { ...pinSender, frameId: 1 },
+    { ...pinSender, id: "other-extension" }
+  ]) {
+    assert.ok((await queue.send("downloads.pin", { image: { url: original } }, sender)).error);
+  }
+  assert.ok((await queue.send("downloads.stop", {}, pinSender)).error);
+  assert.equal(queue.started.length, 0);
+});
+
+test("inline downloads deduplicate repeated clicks and retain fallback behavior", async () => {
+  const queue = manager({ downloadFolderMode: "custom", downloadFolderName: "saved" });
+  const payload = { image: { url: original, fallbackUrl: large } };
+  await queue.send("downloads.pin", payload, pinSender);
+  await queue.send("downloads.pin", payload, pinSender);
+  assert.equal(queue.started.length, 1);
+  queue.finish(1, "interrupted");
+  await queue.send("downloads.status");
+  assert.equal(queue.started[1].url, large);
+  assert.ok(queue.started[1].filename.startsWith("ripterest/saved/"));
+});
+
+test("main-pin extraction ignores unrelated feed images and includes page metadata", () => {
+  const page = collector();
+  page.setNodes([image("https://i.pinimg.com/736x/unrelated.jpg", 736, 1000)]);
+  assert.equal(page.pinImage(), null);
+  const main = image(small);
+  main.alt = "a cozy room";
+  page.setPinNodes([main]);
+  assert.equal(page.pinImage().url, original);
+  assert.equal(page.pinImage().title, "a cozy room");
+  const state = page.send("collector.scan");
+  assert.equal(state.page.url, "https://www.pinterest.com/person/board/");
+  assert.equal(state.page.title, "my board | Pinterest");
+});
+
+function pinToolbar() {
   const events = {};
   const timers = new Map();
+  const sent = [];
   let nextTimer = 0;
-  let onMutation;
-  const location = { pathname: "/board/" };
-  const context = {
-    window: {}, location,
-    document: {
-      documentElement: rootAvailable ? root : null, body,
-      addEventListener(name, listener) { events[name] = listener; },
-      querySelectorAll(selector) {
-        if (selector === "video") return [video];
-        return selector.startsWith("[role=") ? [normalDialog, authDialog] : [modal];
+  let changed;
+  let available = true;
+  let mainImage = { url: original, title: "cozy room" };
+  const location = { pathname: "/pin/123/" };
+  class Element {
+    constructor(tag) { this.tagName = tag; this.children = []; this.attributes = {}; this.listeners = {}; this.parentElement = null; }
+    append(child) { child.parentElement = this; this.children.push(child); }
+    setAttribute(name, value) { this.attributes[name] = value; }
+    addEventListener(name, fn) { this.listeners[name] = fn; }
+    closest() { return this.tagName === "BUTTON" ? this : null; }
+    querySelectorAll() {
+      const result = [];
+      for (const child of this.children) {
+        if (child.tagName === "BUTTON" && !("data-ripterest-download" in child.attributes)) result.push(child);
+        result.push(...child.querySelectorAll());
       }
-    },
-    getComputedStyle(element) { return { overflow: element.style.getPropertyValue("overflow") }; },
-    MutationObserver: class {
-      constructor(callback) { onMutation = callback; }
-      observe() { observing = true; }
-      disconnect() { observing = false; }
-    },
-    setTimeout(callback) { timers.set(++nextTimer, callback); return nextTimer; },
-    clearTimeout(id) { timers.delete(id); },
-    chrome: {
-      runtime: { onMessage: { addListener(fn) { listener = fn; } } },
-      storage: {
-        local: { async get() { return { cleanupEnabled: true }; } },
-        onChanged: { addListener() {} }
+      return result;
+    }
+    get nextElementSibling() {
+      return this.parentElement?.children[this.parentElement.children.indexOf(this) + 1] || null;
+    }
+    insertAdjacentElement(position, child) {
+      assert.equal(position, "afterend");
+      child.remove();
+      const siblings = this.parentElement.children;
+      siblings.splice(siblings.indexOf(this) + 1, 0, child);
+      child.parentElement = this.parentElement;
+    }
+    remove() {
+      if (this.parentElement) {
+        const siblings = this.parentElement.children;
+        siblings.splice(siblings.indexOf(this), 1);
+        this.parentElement = null;
       }
     }
+  }
+  const scope = new Element("DIV");
+  const row = new Element("DIV");
+  const share = new Element("DIV");
+  const nativeShare = new Element("BUTTON");
+  const more = new Element("BUTTON");
+  share.append(nativeShare);
+  row.append(share);
+  row.append(more);
+  scope.append(row);
+  scope.querySelector = () => available ? share : null;
+  const context = {
+    window: { __ripterestCollector: { pinImage: () => mainImage }, addEventListener(name, fn) { events[name] = fn; } },
+    location,
+    document: {
+      title: "cozy room | Pinterest", documentElement: scope,
+      querySelector: () => scope,
+      createElement: tag => new Element(tag.toUpperCase()),
+      addEventListener(name, fn) { events[name] = fn; }
+    },
+    chrome: { runtime: { async sendMessage(message) {
+      sent.push(message);
+      return { filename: "ripterest/cozy room-123/room.jpg" };
+    } } },
+    MutationObserver: class { constructor(fn) { changed = fn; } observe() {} },
+    setTimeout(fn) { timers.set(++nextTimer, fn); return nextTimer; }
   };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../extension/cleanup.js"), "utf8"), context);
-  await Promise.resolve();
+  const source = fs.readFileSync(path.join(__dirname, "../extension/pin-actions.js"), "utf8");
+  vm.runInNewContext(source, context);
   return {
-    modal, normalDialog, authDialog, root, body, location, video, events, timers,
-    mountRoot() { context.document.documentElement = root; },
-    mutate() { onMutation(); },
-    observing() { return observing; },
-    set(enabled) {
-      let response;
-      listener({ type: "cleanup.set", enabled }, {}, value => { response = value; });
-      return response;
+    row, share, more, nativeShare, location, sent, events,
+    button() { return row.children.find(child => "data-ripterest-download" in child.attributes); },
+    reinject() { vm.runInNewContext(source, context); },
+    setAvailable(value) { available = value; },
+    setImage(value) { mainImage = value; },
+    change() {
+      changed();
+      for (const [id, callback] of [...timers]) { timers.delete(id); callback(); }
     }
   };
 }
 
-test("cleanup hides auth nags and unlocks scrolling while preserving ordinary dialogs", async () => {
-  const page = await cleanupPage();
-  assert.equal(page.modal.style.getPropertyValue("display"), "none");
-  assert.equal(page.authDialog.style.getPropertyValue("display"), "none");
-  assert.equal(page.normalDialog.style.getPropertyValue("display"), "block");
-  assert.equal(page.root.style.getPropertyValue("overflow"), "auto");
-  assert.equal(page.body.style.getPropertyValue("overflow"), "auto");
-  assert.equal(page.observing(), true);
+test("pin toolbar adds one download beside share and preserves the native menu", () => {
+  const page = pinToolbar();
+  const button = page.button();
+  assert.ok(button);
+  assert.deepEqual(page.row.children, [page.share, button, page.more]);
+  assert.equal(page.share.children[0], page.nativeShare);
+  page.reinject();
+  for (let i = 0; i < 5; i++) page.change();
+  assert.deepEqual(page.row.children, [page.share, button, page.more]);
 });
 
-test("disabling cleanup restores original inline styles and priorities", async () => {
-  const page = await cleanupPage();
-  assert.equal(page.set(false).enabled, false);
-  assert.equal(page.modal.style.getPropertyValue("display"), "flex");
-  assert.equal(page.modal.style.getPropertyPriority("display"), "important");
-  assert.equal(page.authDialog.style.getPropertyValue("display"), "");
-  assert.equal(page.root.style.getPropertyValue("overflow"), "hidden");
-  assert.equal(page.body.style.getPropertyValue("overflow"), "clip");
-  assert.equal(page.observing(), false);
+test("pin toolbar queues trusted clicks and disables itself without a main image", async () => {
+  const page = pinToolbar();
+  const button = page.button();
+  await button.listeners.click({ isTrusted: false });
+  assert.equal(page.sent.length, 0);
+  await button.listeners.click({ isTrusted: true, preventDefault() {}, stopPropagation() {} });
+  assert.equal(page.sent[0].type, "downloads.pin");
+  assert.equal(page.sent[0].image.url, original);
+  assert.equal(button.textContent, "queued");
+  assert.ok(button.title.includes("ripterest/cozy room-123/"));
+  page.setImage(null);
+  page.change();
+  assert.equal(page.button().disabled, true);
 });
 
-test("intentional login navigation restores previously hidden elements", async () => {
-  const page = await cleanupPage();
-  page.location.pathname = "/login/";
-  page.set(true);
-  assert.equal(page.modal.style.getPropertyValue("display"), "flex");
-  assert.equal(page.authDialog.style.getPropertyValue("display"), "");
-  assert.equal(page.root.style.getPropertyValue("overflow"), "hidden");
+test("pin navigation replaces the old button and removes it outside a pin", () => {
+  const page = pinToolbar();
+  const previous = page.button();
+  page.location.pathname = "/pin/456/";
+  page.events.popstate();
+  assert.notEqual(page.button(), previous);
+  assert.equal(previous.parentElement, null);
+  page.location.pathname = "/mia/board/";
+  page.events.popstate();
+  assert.equal(page.button(), undefined);
 });
 
-test("minimal mode pauses video and restores its loading preferences when disabled", async () => {
-  const page = await cleanupPage();
-  assert.equal(page.video.paused, true);
-  assert.equal(page.video.getAttribute("autoplay"), null);
-  assert.equal(page.video.getAttribute("preload"), "none");
-  assert.equal(page.root.hasAttribute("data-ripterest-minimal"), true);
-  page.video.paused = false;
-  page.events.play({ target: page.video });
-  assert.equal(page.video.paused, true);
-  page.set(false);
-  assert.equal(page.video.getAttribute("autoplay"), "");
-  assert.equal(page.video.getAttribute("preload"), "auto");
-  assert.equal(page.root.hasAttribute("data-ripterest-minimal"), false);
-  page.video.paused = false;
-  page.events.play({ target: page.video });
-  assert.equal(page.video.paused, false);
-});
-
-test("continuous page mutations schedule one cleanup pass and toggles reset the timer", async () => {
-  const page = await cleanupPage();
-  for (let i = 0; i < 100; i++) page.mutate();
-  assert.equal(page.timers.size, 1);
-  page.set(false);
-  assert.equal(page.timers.size, 0);
-  page.set(true);
-  page.mutate();
-  assert.equal(page.timers.size, 1);
-});
-
-test("document-start cleanup waits for the page root before changing it", async () => {
-  const page = await cleanupPage(false);
-  assert.equal(page.observing(), true);
-  assert.equal(page.modal.style.getPropertyValue("display"), "flex");
-  page.mountRoot();
-  page.mutate();
-  const [id, callback] = page.timers.entries().next().value;
-  page.timers.delete(id);
-  callback();
-  assert.equal(page.modal.style.getPropertyValue("display"), "none");
-  assert.equal(page.root.hasAttribute("data-ripterest-minimal"), true);
-});
-
-test("network cleanup follows saved preferences, startup, and rapid toggles", async () => {
-  const calls = [];
-  const listeners = {};
-  let enabled = false;
-  const api = {
-    storage: {
-      local: { async get() { return { cleanupEnabled: enabled }; } },
-      onChanged: { addListener(fn) { listeners.changed = fn; } }
-    },
-    runtime: {
-      onInstalled: { addListener(fn) { listeners.installed = fn; } },
-      onStartup: { addListener(fn) { listeners.startup = fn; } }
-    },
-    declarativeNetRequest: { async updateEnabledRulesets(value) { calls.push(value); } }
-  };
-  const sync = installNetworkCleanup(api);
-  await sync();
-  assert.deepEqual(calls[calls.length - 1], { enableRulesetIds: [], disableRulesetIds: ["minimal"] });
-  enabled = true;
-  listeners.changed({ cleanupEnabled: { newValue: true } }, "local");
-  enabled = false;
-  listeners.changed({ cleanupEnabled: { newValue: false } }, "local");
-  enabled = true;
-  listeners.changed({ cleanupEnabled: { newValue: true } }, "local");
-  await sync();
-  assert.deepEqual(calls[calls.length - 1], { enableRulesetIds: ["minimal"], disableRulesetIds: [] });
-  enabled = false;
-  await listeners.startup();
-  assert.deepEqual(calls[calls.length - 1], { enableRulesetIds: [], disableRulesetIds: ["minimal"] });
-  enabled = undefined;
-  await listeners.installed();
-  assert.deepEqual(calls[calls.length - 1], { enableRulesetIds: ["minimal"], disableRulesetIds: [] });
-});
-
-test("blocking rules are scoped to pinterest and preserve image downloads and core scripts", () => {
+test("minimal mode and its permissions are removed", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, "../extension/manifest.json"), "utf8"));
-  const rules = JSON.parse(fs.readFileSync(path.join(__dirname, "../extension/rules/minimal.json"), "utf8"));
-  const domains = manifest.host_permissions.map(pattern => pattern.slice("https://*.".length, -2));
-  assert.ok(manifest.permissions.includes("declarativeNetRequest"));
-  assert.equal(new Set(rules.map(rule => rule.id)).size, rules.length);
-  for (const rule of rules) {
-    assert.deepEqual(rule.condition.initiatorDomains, domains);
-    assert.equal(rule.action.type, "block");
-    assert.ok(!rule.condition.resourceTypes.includes("main_frame"));
-    if (rule.condition.resourceTypes.includes("image") || rule.condition.resourceTypes.includes("script")) {
-      assert.ok(rule.condition.urlFilter || rule.condition.requestDomains);
-      assert.ok(!rule.condition.requestDomains?.includes("pinimg.com"));
-      assert.ok(!rule.condition.requestDomains?.includes("i.pinimg.com"));
-    }
+  assert.ok(!manifest.permissions.includes("declarativeNetRequest"));
+  assert.ok(!manifest.declarative_net_request);
+  for (const name of ["cleanup.js", "cleanup.css", "cleanup-network.js", "rules/minimal.json"]) {
+    assert.ok(!fs.existsSync(path.join(__dirname, "../extension", name)));
   }
+  assert.ok(!fs.readFileSync(path.join(__dirname, "../extension/popup.html"), "utf8").includes("minimal pinterest"));
+  assert.ok(manifest.content_scripts[0].js.includes("pin-actions.js"));
 });
 
 test("popup supports every pinterest domain declared by the manifest", () => {

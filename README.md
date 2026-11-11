@@ -1,6 +1,6 @@
 # ripterest
 
-a small chrome/firefox extension for collecting pinterest images, downloading a selection, and browsing a quieter image feed.
+a small chrome/firefox extension for downloading pinterest images individually or in batches, organized into named folders.
 
 ## install
 
@@ -20,30 +20,26 @@ browser packages are also generated at `dist/ripterest-chrome.zip` and `dist/rip
 1. open a pinterest board, search, or feed, then open ripterest from the extension toolbar.
 2. the loaded images appear automatically. use the scan button after scrolling yourself.
 3. choose **load more** to collect while scrolling automatically. stop whenever enough images have loaded; collection also stops at the page end or after 200 steps.
-4. select individual images or select all, then download. files go into `ripterest/` inside your browser's downloads directory.
-5. downloads continue after the popup closes. reopen it for progress or to cancel the remaining batch.
+4. choose a separate folder for each page, or enter a custom folder name. the popup shows the destination under your browser's downloads directory.
+5. select individual images or select all, then download. filenames use image descriptions and pin ids where available.
+6. downloads continue after the popup closes. reopen it for progress or to cancel the remaining batch.
 
-## minimal pinterest
+## individual downloads and folders
 
-enabled by default on supported pinterest domains. the **minimal pinterest** toggle:
+open a pin to use the visible **download** button next to its share/menu controls. it queues the main pin image, tries the original size, and falls back to the largest discovered version. related images remain available in the batch popup. the page button uses the same folder preference as the popup.
 
-- hides recognized signup overlays, sign-in banners, app upsells, marked promoted pins, shopping modules, and floating help/message/notification widgets. search, navigation, and image cards stay available.
-- pauses videos, removes autoplay, and sets video preloading to none. browser-level rules also block media and known pinterest video-stream requests while enabled; video playback requires turning minimal mode off.
-- blocks selected ad/analytics domains, pinterest's tag script, and facebook's tracking script when requested by pinterest pages. rules do not apply to unrelated websites or extension downloads.
-- disables page animations, transitions, and pin shadows. cleanup starts at document load, with mutation processing limited to one scheduled pass every 250 ms.
+**separate folder for each page** is the default: `downloads/ripterest/<page-title>-<page-id>/`. the page id keeps similarly named boards or pins separate. tracking parameters do not create new folders. choose **use a folder name** for a shared destination such as `downloads/ripterest/inspiration/`. invalid filename characters are replaced automatically, and duplicate filenames are kept with unique names.
 
-turn the toggle off to restore hidden elements, video attributes, and scroll settings. dedicated login/signup/settings pages are excluded from visual cleanup. **reload the pinterest tab after changing the toggle** to apply network changes to already loaded resources. hiding a module does not stop all of its javascript; pinterest's main application still runs. no measured load-time improvement is claimed.
+folder names are relative to the browser's downloads directory; this extension cannot select an arbitrary absolute path. change the browser's downloads directory to use another drive or location. see the [browser download api](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/download).
 
-network blocking uses the browser's [declarative request rules](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/declarativeNetRequest). installation now requests request-blocking permission and access restricted to the supported pinterest domains. this is a focused list, not a full ad-blocking filter subscription.
-
-after updating the files, click **Reload** for ripterest at `about:debugging#/runtime/this-firefox`, then reload pinterest. if firefox requests the new permissions, grant them for minimal mode to work.
+minimal mode has been removed, including its page styling, video restrictions, tracking rules, and request-blocking permission. after updating, reload ripterest at `about:debugging#/runtime/this-firefox`, then reload existing pinterest tabs to clear the old page changes and display the new button.
 
 ## limits and privacy
 
 - collects images exposed by the page, including images retained as the feed scrolls. infinite feeds have no fixed “entire page”; previously unseen images above the starting position require scrolling there first.
 - original-resolution urls are tried first. unavailable originals fall back to the largest discovered version. avatars and images smaller than 100 × 80 are skipped.
-- pinterest can still require authentication or withhold images. hiding a prompt cannot retrieve that content. selectors can change when pinterest updates its pages.
-- no server, analytics, account credentials, or pinterest api token. collection stays in the tab; queue state and the cleanup setting stay in local extension storage. previews and downloads contact pinterest's image servers.
+- pinterest can still require authentication or withhold images. selectors for the pin image and action bar can change when pinterest updates its pages.
+- no server, analytics, account credentials, or pinterest api token. collection stays in the tab; queue state and folder preferences stay in local extension storage. previews and downloads contact pinterest's image servers.
 - the browser's “ask where to save each file” preference may still cause prompts. failed files are counted in the popup.
 
 ## development
@@ -54,11 +50,13 @@ npm test
 npm run build
 ```
 
+the github actions `build` workflow runs these checks and packages both browsers on pushes, pull requests, and manual runs. download `ripterest-chrome` or `ripterest-firefox` from the completed run's artifacts. these contain the unsigned extension zip files; the workflow does not publish or sign releases.
+
 shared plain javascript lives in `extension/`. `tools/build.py` creates separate manifests for chrome's service worker and firefox's background script. see the [background manifest documentation](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/background) and [downloads api](https://developer.chrome.com/docs/extensions/reference/api/downloads).
 
 the generated logo master is `artwork/ripterest.png`; toolbar icons are exported at 16, 32, 48, and 128 pixels in `extension/icons/` and used in both manifests and the popup.
 
-tests use mocked extension apis and a small dom fixture. before release, check an actual pinterest feed in both browsers: scroll collection, original/fallback downloads, popup closure, cancellation, navigation, and cleanup on/off. automated checks do not prove compatibility with live pinterest.
+tests use mocked extension apis and a small dom fixture. before release, check an actual pinterest feed in both browsers: scroll collection, original/fallback downloads, popup closure, cancellation, navigation, folder selection, and the inline download button. automated checks do not prove compatibility with live pinterest.
 
 ## license
 

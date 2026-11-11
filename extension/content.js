@@ -95,6 +95,7 @@
         fallbackUrl: source.source,
         thumbnail: img.currentSrc || source.source,
         pinUrl: anchor ? anchor.href : "",
+        title: img.alt || "",
         width,
         height
       });
@@ -103,7 +104,31 @@
 
   function status() {
     checkRoute();
-    return { images: Array.from(images.values()), running, reason, steps };
+    return { images: Array.from(images.values()), running, reason, steps, page: pageInfo() };
+  }
+
+  function pageInfo() {
+    return { url: location.href, title: document.title || "" };
+  }
+
+  function pinImage() {
+    const selectors = [
+      'img[data-test-id="pin-closeup-image"], [data-test-id="pin-closeup-image"] img',
+      'img[data-test-id="closeup-image-main"], [data-test-id="closeup-image-main"] img',
+      'img[data-test-id="closeup-image"], [data-test-id="closeup-image"] img'
+    ];
+    for (const selector of selectors) {
+      for (const img of document.querySelectorAll(selector)) {
+        const source = largestSource(img);
+        if (!source || !(img.naturalWidth || img.width)) continue;
+        return {
+          url: source.url, fallbackUrl: source.source, thumbnail: img.currentSrc || source.source,
+          title: img.alt || document.title || "pin", pinUrl: location.href,
+          width: img.naturalWidth || img.width, height: img.naturalHeight || img.height
+        };
+      }
+    }
+    return null;
   }
 
   function scrollStep() {
@@ -157,4 +182,5 @@
     sendResponse(status());
     return false;
   });
+  window.__ripterestCollector = { pageInfo, pinImage };
 })();

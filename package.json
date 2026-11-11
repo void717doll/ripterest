@@ -1,11 +1,11 @@
 {
   "name": "ripterest",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "license": "MIT",
   "scripts": {
     "build": "python3 tools/build.py",
     "test": "node tests/run.js",
-    "check": "node --check extension/background.js && node --check extension/content.js && node --check extension/cleanup.js && node --check extension/cleanup-network.js && node --check extension/popup.js"
+    "check": "node --check extension/background.js && node --check extension/content.js && node --check extension/pin-actions.js && node --check extension/popup.js"
   }
 }

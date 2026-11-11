@@ -16,7 +16,7 @@ for browser in ("chrome", "firefox"):
     config = dict(manifest)
     if browser == "firefox":
         config.pop("minimum_chrome_version", None)
-        config["background"] = {"scripts": ["cleanup-network.js", "background.js"]}
+        config["background"] = {"scripts": ["background.js"]}
         config["browser_specific_settings"] = {
             "gecko": {
                 "id": "ripterest@local.extension",

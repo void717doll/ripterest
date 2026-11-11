@@ -10,7 +10,6 @@
 <body>
   <header>
     <h1><img src="icons/icon-48.png" width="26" height="26" alt="">ripterest</h1>
-    <label class="cleanup"><input id="cleanup" type="checkbox" checked> minimal pinterest</label>
   </header>
   <main>
     <div class="actions">
@@ -28,12 +27,18 @@
     <p id="notice" role="alert" hidden></p>
   </main>
   <footer>
+    <label class="folder-label" for="folder-mode">save folder</label>
+    <select id="folder-mode">
+      <option value="page">separate folder for each page</option>
+      <option value="custom">use a folder name</option>
+    </select>
+    <input id="folder-name" type="text" maxlength="80" placeholder="folder name" aria-label="folder name" hidden>
+    <p id="folder-preview" class="hint">inside your browser's downloads directory</p>
     <div class="download-actions">
       <button id="download" class="primary" disabled>download selected</button>
       <button id="cancel-download" hidden>stop downloads</button>
     </div>
-    <p id="download-status" role="status">files save to your downloads/ripterest folder.</p>
-    <p class="hint">minimal mode hides extras and blocks video, ads, and selected trackers. reload pinterest after changing it.</p>
+    <p id="download-status" role="status">downloads continue after closing this popup.</p>
     <p class="hint">load more scrolls the page until it ends or reaches 200 steps. images hidden behind a login cannot be recovered.</p>
   </footer>
 </body>

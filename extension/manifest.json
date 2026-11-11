@@ -1,15 +1,14 @@
 {
   "manifest_version": 3,
   "name": "ripterest",
-  "version": "0.2.0",
-  "description": "collect pinterest images, download batches, and browse with less clutter and video traffic.",
+  "version": "0.3.0",
+  "description": "download pinterest images individually or in batches, with named folders for each page.",
   "minimum_chrome_version": "109",
   "permissions": [
     "activeTab",
     "scripting",
     "downloads",
-    "storage",
-    "declarativeNetRequest"
+    "storage"
   ],
   "background": {
     "service_worker": "background.js"
@@ -54,11 +53,12 @@
         "https://*.pinterest.ru/*"
       ],
       "js": [
-        "cleanup.js"
+        "content.js",
+        "pin-actions.js"
       ],
-      "run_at": "document_start",
+      "run_at": "document_idle",
       "css": [
-        "cleanup.css"
+        "pin-actions.css"
       ]
     }
   ],
@@ -94,14 +94,5 @@
     "32": "icons/icon-32.png",
     "48": "icons/icon-48.png",
     "128": "icons/icon-128.png"
-  },
-  "declarative_net_request": {
-    "rule_resources": [
-      {
-        "id": "minimal",
-        "enabled": true,
-        "path": "rules/minimal.json"
-      }
-    ]
   }
 }

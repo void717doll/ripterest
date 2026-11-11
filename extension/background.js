@@ -1,6 +1,34 @@
 /* global browser, chrome */
 
-if (typeof importScripts === 'function') importScripts('cleanup-network.js');
+function safeName(value, fallback = 'page') {
+  const name = String(value || '').normalize('NFKC')
+    .replace(/[\\/:*?"<>|\x00-\x1f\x7f]/g, '-')
+    .replace(/\s+/g, ' ').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 80).replace(/[.\s]+$/g, '');
+  if (!name) return fallback;
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name) ? '_' + name : name;
+}
+
+function pageFolder(page = {}) {
+  let identity = 'home';
+  let fallback = 'home';
+  let pinId;
+  try {
+    const url = new URL(page.url);
+    pinId = url.pathname.match(/^\/pin\/(\d+)/)?.[1];
+    identity = url.hostname + url.pathname + (url.searchParams.get('q') || '');
+    fallback = url.searchParams.get('q') || decodeURIComponent(url.pathname).replace(/\//g, ' ').trim() || 'home';
+  } catch {}
+  let hash = 2166136261;
+  for (const char of identity) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  const title = String(page.title || '').replace(/^\(\d+\)\s*/, '').replace(/\s*(?:[|–-]\s*)?Pinterest\s*$/i, '').trim();
+  return 'ripterest/' + safeName(title || fallback) + '-' + (pinId || (hash >>> 0).toString(36));
+}
+
+function downloadFolder(settings, page) {
+  return settings.downloadFolderMode === 'custom'
+    ? 'ripterest/' + safeName(settings.downloadFolderName, 'images')
+    : pageFolder(page);
+}
 
 function validateImageUrl(value) {
   try {
@@ -15,14 +43,20 @@ function validateImageUrl(value) {
   }
 }
 
-function imageFilename(url, index) {
+function imageFilename(url, index, folder = 'ripterest', image = {}) {
   const pathname = new URL(url).pathname;
   const leaf = pathname.slice(pathname.lastIndexOf('/') + 1);
-  const safeName = leaf.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-140);
-  return `ripterest/${String(index + 1).padStart(5, '0')}-${safeName}`;
+  const safeLeaf = leaf.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-140);
+  let name = safeLeaf;
+  if (image.title) {
+    const extension = leaf.match(/\.(jpe?g|png|webp|gif|avif)$/i)[0];
+    const pinId = String(image.pinUrl || '').match(/\/pin\/(\d+)/)?.[1];
+    name = safeName(image.title, 'image') + '-' + (pinId || safeLeaf.slice(0, 16).replace(/\.[^.]+$/, '')) + extension;
+  }
+  return `${folder}/${String(index + 1).padStart(5, '0')}-${name}`;
 }
 
-function prepareImages(images) {
+function prepareImages(images, folder = 'ripterest') {
   if (!Array.isArray(images)) return [];
   const seen = new Set();
   const jobs = [];
@@ -36,7 +70,7 @@ function prepareImages(images) {
     jobs.push({
       url,
       fallbackUrl: fallbackUrl !== url ? fallbackUrl : null,
-      filename: imageFilename(url, jobs.length),
+      filename: imageFilename(url, jobs.length, folder, image),
       state: 'pending',
       attempt: 0,
       downloadId: null,
@@ -163,20 +197,50 @@ function installDownloadManager(api) {
   });
 
   api.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (!['downloads.start', 'downloads.status', 'downloads.stop'].includes(message?.type)) return undefined;
-    // only extension pages may create or control download batches.
-    if (sender.id !== api.runtime.id || sender.tab) {
+    if (!['downloads.start', 'downloads.status', 'downloads.stop', 'downloads.pin', 'downloads.folder'].includes(message?.type)) return undefined;
+    let pinSender = false;
+    if (message.type === 'downloads.pin' && sender.tab && sender.frameId === 0) {
+      try {
+        const url = new URL(sender.url);
+        const domains = api.runtime.getManifest().content_scripts[0].matches;
+        pinSender = url.protocol === 'https:' && /^\/pin\/\d+(?:\/|$)/.test(url.pathname) && domains.some(pattern => {
+          const domain = pattern.slice('https://*.'.length, -2);
+          return url.hostname === domain || url.hostname.endsWith('.' + domain);
+        });
+      } catch {}
+    }
+    if (sender.id !== api.runtime.id || (sender.tab ? !pinSender : message.type === 'downloads.pin')) {
       sendResponse({ error: 'downloads must be requested from the extension popup' });
       return false;
     }
     enqueue(async () => {
+      if (message.type === 'downloads.folder') {
+        const settings = await api.storage.local.get(['downloadFolderMode', 'downloadFolderName']);
+        return { folder: downloadFolder(settings, message.page) };
+      }
       if (message.type === 'downloads.start') {
         if (batch.running) return { ...batchStatus(batch), error: 'a download batch is already running' };
-        const jobs = prepareImages(message.images);
+        const settings = await api.storage.local.get(['downloadFolderMode', 'downloadFolderName']);
+        const folder = downloadFolder(settings, message.page);
+        const jobs = prepareImages(message.images, folder);
         if (!jobs.length) return { ...batchStatus(batch), error: 'no supported images selected' };
         batch = { running: true, startedAt: new Date().toISOString(), jobs };
         await save();
         await pump();
+      }
+      if (message.type === 'downloads.pin') {
+        const settings = await api.storage.local.get(['downloadFolderMode', 'downloadFolderName']);
+        const jobs = prepareImages([message.image], downloadFolder(settings, { url: sender.url, title: message.pageTitle }));
+        if (!jobs.length) return { error: 'no supported pin image found' };
+        if (!batch.running) batch = { running: true, startedAt: new Date().toISOString(), jobs: [] };
+        let job = batch.jobs.find(item => item.url === jobs[0].url && ['pending', 'starting', 'active'].includes(item.state));
+        if (!job) {
+          job = jobs[0];
+          batch.jobs.push(job);
+        }
+        await save();
+        await pump();
+        return { ...batchStatus(batch), filename: job.filename, error: job.state === 'failed' ? job.error : null };
       }
       if (message.type === 'downloads.stop') {
         batch.running = false;
@@ -196,7 +260,7 @@ function installDownloadManager(api) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { validateImageUrl, imageFilename, prepareImages, batchStatus, installDownloadManager };
+  module.exports = { safeName, pageFolder, downloadFolder, validateImageUrl, imageFilename, prepareImages, batchStatus, installDownloadManager };
 }
 
 if (typeof browser !== 'undefined' || typeof chrome !== 'undefined') {

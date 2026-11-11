@@ -15,10 +15,13 @@
   let ready = false;
   let collectorRunning = false;
   let downloadRunning = false;
+  let downloadStatusReady = false;
   let busy = false;
   let polling = false;
   let images = [];
   let page = {};
+  let folder = "";
+  const savedDownloads = new Set();
   let selectNewImages = true;
   const selected = new Set();
   const previews = new Map();
@@ -53,8 +56,9 @@
     elements.collect.textContent = collectorRunning ? "stop scrolling" : "load more images";
     elements["select-all"].disabled = !images.length;
     elements["select-none"].disabled = !images.length;
-    elements.download.disabled = !selected.size || downloadRunning || busy;
-    elements.download.textContent = selected.size ? `download ${selected.size} selected` : "download selected";
+    const downloaded = folder && selected.size > 0 && Array.from(selected).every(url => savedDownloads.has(folder + "\n" + url));
+    elements.download.disabled = !downloadStatusReady || !selected.size || downloadRunning || busy || downloaded;
+    elements.download.textContent = downloaded ? "downloaded selected" : selected.size ? `download ${selected.size} selected` : "download selected";
     elements["cancel-download"].hidden = !downloadRunning;
     elements.count.textContent = `${images.length} images · ${selected.size} selected`;
     elements.empty.hidden = images.length > 0;
@@ -119,7 +123,11 @@
 
   function renderDownloads(result) {
     if (!result) return;
+    downloadStatusReady = true;
     downloadRunning = result.running === true;
+    for (const image of result.savedImages || []) {
+      savedDownloads.add(image.filename.slice(0, image.filename.lastIndexOf("/")) + "\n" + image.url);
+    }
     if (result.total) {
       const failed = result.failed ? ` · ${result.failed} failed` : "";
       const stoppedCount = (result.cancelled || 0) + (!downloadRunning ? result.pending || 0 : 0);
@@ -177,7 +185,11 @@
   async function refreshFolder() {
     elements["folder-name"].hidden = elements["folder-mode"].value !== "custom";
     const result = await api.runtime.sendMessage({ type: "downloads.folder", page });
-    if (result?.folder) elements["folder-preview"].textContent = "downloads/" + result.folder + "/";
+    if (result?.folder) {
+      folder = result.folder;
+      elements["folder-preview"].textContent = "downloads/" + folder + "/";
+      updateControls();
+    }
     if (result?.error) notice(result.error);
   }
 
@@ -207,7 +219,9 @@
     try {
       renderDownloads(await api.runtime.sendMessage({ type: "downloads.status" }));
     } catch {
+      downloadStatusReady = false;
       elements["download-status"].textContent = "download status unavailable. reopen the extension to retry.";
+      updateControls();
     } finally {
       polling = false;
     }

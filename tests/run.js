@@ -145,7 +145,13 @@ function manager(stored) {
   const files = new Map();
   const started = [];
   const cancelled = [];
+  const badge = {};
   const api = {
+    action: {
+      async setBadgeText({ text }) { badge.text = text; },
+      async setBadgeBackgroundColor({ color }) { badge.color = color; },
+      async setTitle({ title }) { badge.title = title; }
+    },
     runtime: {
       id: "test-extension", onMessage: { addListener(fn) { messageListener = fn; } },
       getManifest() { return JSON.parse(fs.readFileSync(path.join(__dirname, "../extension/manifest.json"), "utf8")); }
@@ -172,7 +178,7 @@ function manager(stored) {
   };
   installDownloadManager(api);
   return {
-    started, cancelled, files,
+    started, cancelled, files, badge,
     rejectNext() { rejectNext = true; },
     storage() { return storage; },
     send(type, extra = {}, sender = { id: "test-extension" }) {
@@ -204,6 +210,8 @@ test("download queue limits concurrency and counts actual completions", async ()
   for (const id of [3, 4, 5]) queue.finish(id);
   state = await queue.send("downloads.status");
   assert.equal(state.completed, 5);
+  assert.equal(state.savedImages.length, 5);
+  assert.equal(state.savedImages[0].url, jobs(1)[0].url);
   assert.equal(state.pending, 0);
   assert.equal(state.running, false);
 });
@@ -494,6 +502,168 @@ test("minimal mode and its permissions are removed", () => {
   }
   assert.ok(!fs.readFileSync(path.join(__dirname, "../extension/popup.html"), "utf8").includes("minimal pinterest"));
   assert.ok(manifest.content_scripts[0].js.includes("pin-actions.js"));
+});
+
+async function popupFixture(initialStatus = {}, delayStatus = false) {
+  const elements = {};
+  let poll;
+  let status = initialStatus;
+  let images = [{ url: original }, { url: "https://i.pinimg.com/originals/second.jpg" }];
+  let settings = {};
+  let resolveStatus;
+  let waiting = delayStatus;
+  const delayedStatus = new Promise(resolve => { resolveStatus = resolve; });
+  class Element {
+    constructor(tag = "DIV") { this.tagName = tag; this.children = []; this.listeners = {}; this.value = ""; }
+    addEventListener(name, fn) { this.listeners[name] = fn; }
+    setAttribute() {}
+    append(...children) {
+      for (const child of children) {
+        if (child.tagName === "FRAGMENT") this.append(...child.children);
+        else { this.children.push(child); child.parent = this; }
+      }
+    }
+    remove() { this.parent.children.splice(this.parent.children.indexOf(this), 1); }
+    querySelector() { return this.children.find(child => child.tagName === "INPUT"); }
+  }
+  const api = {
+    storage: { local: { async get() { return settings; }, async set(value) { settings = value; } } },
+    tabs: {
+      async query() { return [{ id: 1, url: "https://www.pinterest.com/mia/rooms/" }]; },
+      async sendMessage() { return { images, running: false, page: { url: "https://www.pinterest.com/mia/rooms/", title: "rooms" } }; }
+    },
+    scripting: { async insertCSS() {}, async executeScript() {} },
+    runtime: { async sendMessage(message) {
+      if (message.type === "downloads.folder") return { folder: settings.downloadFolderMode === "custom" ? "ripterest/" + settings.downloadFolderName : "ripterest/rooms" };
+      if (message.type === "downloads.start") status = { running: true, total: message.images.length, completed: 0, savedImages: [] };
+      if (message.type === "downloads.status" && waiting) return delayedStatus;
+      return status;
+    } }
+  };
+  const context = {
+    URL, chrome: api,
+    document: {
+      getElementById(id) { return elements[id] || (elements[id] = new Element()); },
+      createElement(tag) { return new Element(tag.toUpperCase()); },
+      createDocumentFragment() { return new Element("FRAGMENT"); }
+    },
+    setInterval(fn) { poll = fn; }
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../extension/popup.js"), "utf8"), context);
+  await new Promise(setImmediate);
+  return {
+    elements,
+    async releaseStatus(value) { status = value; waiting = false; resolveStatus(value); await new Promise(setImmediate); },
+    async status(value) { status = value; await poll(); },
+    async addImage() { images = [...images, { url: "https://i.pinimg.com/originals/third.jpg" }]; await poll(); }
+  };
+}
+
+function savedSelection() {
+  return [original, "https://i.pinimg.com/originals/second.jpg"].map((url, index) => ({ url, filename: `ripterest/rooms/${index}.jpg` }));
+}
+
+test("popup disables and labels the selection only after every image completes", async () => {
+  const popup = await popupFixture();
+  const button = popup.elements.download;
+  assert.equal(button.disabled, false);
+  await button.listeners.click();
+  assert.equal(button.disabled, true);
+  assert.equal(button.textContent, "download 2 selected");
+  await popup.status({ running: true, total: 2, completed: 1, savedImages: savedSelection().slice(0, 1) });
+  assert.equal(button.textContent, "download 2 selected");
+  await popup.status({ running: false, total: 2, completed: 2, savedImages: savedSelection() });
+  assert.equal(button.textContent, "downloaded selected");
+  assert.equal(button.disabled, true);
+  await popup.addImage();
+  assert.equal(button.disabled, false);
+  assert.equal(button.textContent, "download 3 selected");
+});
+
+test("reopening the popup restores completion and changing the folder enables saving again", async () => {
+  const popup = await popupFixture({ running: false, total: 2, completed: 2, savedImages: savedSelection() });
+  assert.equal(popup.elements.download.textContent, "downloaded selected");
+  assert.equal(popup.elements.download.disabled, true);
+  popup.elements["folder-mode"].value = "custom";
+  popup.elements["folder-name"].value = "another folder";
+  await popup.elements["folder-mode"].listeners.change();
+  assert.equal(popup.elements.download.textContent, "download 2 selected");
+  assert.equal(popup.elements.download.disabled, false);
+});
+
+test("failed and cancelled selections stay available to retry", async () => {
+  for (const reason of ["failed", "cancelled"]) {
+    const popup = await popupFixture({ running: false, total: 2, completed: 1, [reason]: 1, savedImages: savedSelection().slice(0, 1) });
+    assert.equal(popup.elements.download.disabled, false);
+    assert.equal(popup.elements.download.textContent, "download 2 selected");
+  }
+});
+
+test("badge reports a 343-image batch and restores its completion after restart", async () => {
+  const queue = manager();
+  await queue.send("downloads.start", { images: jobs(343) });
+  assert.equal(queue.badge.text, "343");
+  assert.ok(queue.badge.title.includes("0/343 images downloaded"));
+  for (let id = 1; id <= 343; id++) queue.finish(id);
+  const finished = await queue.send("downloads.status");
+  assert.equal(finished.completed, 343);
+  assert.equal(queue.badge.text, "✓");
+  assert.equal(queue.badge.color, "#27844b");
+  assert.ok(queue.badge.title.includes("343/343 images downloaded"));
+  const restarted = manager(queue.storage());
+  const restored = await restarted.send("downloads.status");
+  assert.equal(restored.savedImages.length, 343);
+  assert.equal(restarted.badge.text, "✓");
+  assert.ok(restarted.badge.title.includes("343/343 images downloaded"));
+  assert.equal(restarted.started.length, 0);
+});
+
+test("saved images survive later batches and repeat requests do not download again", async () => {
+  const queue = manager({ downloadFolderMode: "custom", downloadFolderName: "saved" });
+  await queue.send("downloads.start", { images: jobs(1) });
+  queue.finish(1);
+  await queue.send("downloads.status");
+  await queue.send("downloads.start", { images: jobs(2).slice(1) });
+  queue.finish(2);
+  await queue.send("downloads.status");
+  const restarted = manager(queue.storage());
+  const state = await restarted.send("downloads.start", { images: jobs(2) });
+  assert.equal(state.savedImages.length, 2);
+  assert.equal(restarted.started.length, 0);
+  assert.equal(state.running, false);
+});
+
+test("completed batches from previous versions populate persistent saved history", async () => {
+  const saved = prepareImages([{ url: original }], "ripterest/saved");
+  saved[0].state = "complete";
+  const queue = manager({ "ripterest.downloads": { running: false, jobs: saved } });
+  const state = await queue.send("downloads.status");
+  assert.equal(state.savedImages[0].url, original);
+  assert.equal(queue.storage()["ripterest.savedImages"][0].url, original);
+  assert.equal(queue.badge.text, "✓");
+});
+
+test("failed and cancelled files get a warning badge and are not remembered as saved", async () => {
+  for (const cancelled of [true, false]) {
+    const queue = manager();
+    await queue.send("downloads.start", { images: jobs(1) });
+    if (cancelled) await queue.send("downloads.stop");
+    else queue.finish(1, "interrupted");
+    const state = await queue.send("downloads.status");
+    assert.equal(state.savedImages.length, 0);
+    assert.equal(queue.badge.text, "!");
+    assert.equal(queue.badge.color, "#ad5200");
+    assert.ok(queue.badge.title.includes(cancelled ? "1 cancelled" : "1 failed"));
+  }
+});
+
+test("reopening the popup never enables downloads before completed state arrives", async () => {
+  const popup = await popupFixture({}, true);
+  assert.equal(popup.elements.count.textContent, "2 images · 2 selected");
+  assert.equal(popup.elements.download.disabled, true);
+  await popup.releaseStatus({ running: false, total: 2, completed: 2, savedImages: savedSelection() });
+  assert.equal(popup.elements.download.disabled, true);
+  assert.equal(popup.elements.download.textContent, "downloaded selected");
 });
 
 test("popup supports every pinterest domain declared by the manifest", () => {

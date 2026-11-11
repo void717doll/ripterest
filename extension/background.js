@@ -96,6 +96,10 @@ function batchStatus(batch) {
 
 function installDownloadManager(api) {
   const storageKey = 'ripterest.downloads';
+  const savedKey = 'ripterest.savedImages';
+  const savedImages = new Map();
+  let savedChanged = false;
+  let badgeState = '';
   let batch = { running: false, startedAt: null, jobs: [] };
   let serial = Promise.resolve();
 
@@ -105,8 +109,62 @@ function installDownloadManager(api) {
     return result;
   }
 
+  function imageKey(image) {
+    return image.filename.slice(0, image.filename.lastIndexOf('/')) + '\n' + image.url;
+  }
+
+  function remember(job) {
+    const key = imageKey(job);
+    if (savedImages.has(key)) return;
+    savedImages.set(key, { url: job.url, filename: job.filename });
+    while (savedImages.size > 10000) savedImages.delete(savedImages.keys().next().value);
+    savedChanged = true;
+  }
+
+  function status() {
+    return { ...batchStatus(batch), savedImages: Array.from(savedImages.values()) };
+  }
+
+  async function updateBadge() {
+    const current = batchStatus(batch);
+    let text = '';
+    let color = '#555555';
+    let title = 'ripterest';
+    if (current.total) {
+      title = `ripterest: ${current.completed}/${current.total} images downloaded`;
+      if (current.running) {
+        text = current.pending > 999 ? '999+' : String(current.pending);
+        color = '#285ca5';
+        title += `, ${current.pending} remaining`;
+      } else if (current.failed || current.cancelled) {
+        text = '!';
+        color = '#ad5200';
+        title += `, ${current.failed} failed, ${current.cancelled} cancelled`;
+      } else if (current.completed === current.total) {
+        text = '✓';
+        color = '#27844b';
+      }
+    }
+    const next = JSON.stringify({ text, color, title });
+    if (next === badgeState) return;
+    try {
+      await Promise.all([
+        api.action.setBadgeText({ text }),
+        api.action.setBadgeBackgroundColor({ color }),
+        api.action.setTitle({ title })
+      ]);
+      badgeState = next;
+    } catch (error) {
+      console.error('ripterest badge:', error);
+    }
+  }
+
   async function save() {
-    await api.storage.local.set({ [storageKey]: batch });
+    const changes = { [storageKey]: batch };
+    if (savedChanged) changes[savedKey] = Array.from(savedImages.values());
+    await api.storage.local.set(changes);
+    savedChanged = false;
+    await updateBadge();
   }
 
   function fail(job, error) {
@@ -148,10 +206,19 @@ function installDownloadManager(api) {
   }
 
   async function restore() {
-    const stored = (await api.storage.local.get(storageKey))[storageKey];
-    if (!stored || !Array.isArray(stored.jobs)) return;
+    const settings = await api.storage.local.get([storageKey, savedKey]);
+    for (const image of (settings[savedKey] || []).slice(-10000)) savedImages.set(imageKey(image), image);
+    const stored = settings[storageKey];
+    if (!stored || !Array.isArray(stored.jobs)) {
+      await updateBadge();
+      return;
+    }
     batch = stored;
-    if (!batch.running) return;
+    for (const job of batch.jobs) if (job.state === 'complete') remember(job);
+    if (!batch.running) {
+      await save();
+      return;
+    }
     for (const job of batch.jobs) {
       if (!['starting', 'active'].includes(job.state)) continue;
       let downloads;
@@ -173,6 +240,7 @@ function installDownloadManager(api) {
       } else if (download.state === 'complete') {
         job.state = 'complete';
         job.downloadId = download.id;
+        remember(job);
       } else if (download.state === 'interrupted') {
         fail(job, download.error);
       } else {
@@ -190,8 +258,12 @@ function installDownloadManager(api) {
     enqueue(async () => {
       const job = batch.jobs.find((item) => item.downloadId === change.id && item.state === 'active');
       if (!job) return;
-      if (change.state.current === 'complete') job.state = 'complete';
-      else fail(job, change.error?.current);
+      if (change.state.current === 'complete') {
+        job.state = 'complete';
+        remember(job);
+      } else {
+        fail(job, change.error?.current);
+      }
       await pump();
     });
   });
@@ -219,12 +291,14 @@ function installDownloadManager(api) {
         return { folder: downloadFolder(settings, message.page) };
       }
       if (message.type === 'downloads.start') {
-        if (batch.running) return { ...batchStatus(batch), error: 'a download batch is already running' };
+        if (batch.running) return { ...status(), error: 'a download batch is already running' };
         const settings = await api.storage.local.get(['downloadFolderMode', 'downloadFolderName']);
         const folder = downloadFolder(settings, message.page);
         const jobs = prepareImages(message.images, folder);
-        if (!jobs.length) return { ...batchStatus(batch), error: 'no supported images selected' };
-        batch = { running: true, startedAt: new Date().toISOString(), jobs };
+        if (!jobs.length) return { ...status(), error: 'no supported images selected' };
+        const pending = jobs.filter(job => !savedImages.has(imageKey(job)));
+        if (!pending.length) return status();
+        batch = { running: true, startedAt: new Date().toISOString(), jobs: pending };
         await save();
         await pump();
       }
@@ -232,6 +306,8 @@ function installDownloadManager(api) {
         const settings = await api.storage.local.get(['downloadFolderMode', 'downloadFolderName']);
         const jobs = prepareImages([message.image], downloadFolder(settings, { url: sender.url, title: message.pageTitle }));
         if (!jobs.length) return { error: 'no supported pin image found' };
+        const saved = savedImages.get(imageKey(jobs[0]));
+        if (saved) return { ...status(), filename: saved.filename, error: null };
         if (!batch.running) batch = { running: true, startedAt: new Date().toISOString(), jobs: [] };
         let job = batch.jobs.find(item => item.url === jobs[0].url && ['pending', 'starting', 'active'].includes(item.state));
         if (!job) {
@@ -240,7 +316,7 @@ function installDownloadManager(api) {
         }
         await save();
         await pump();
-        return { ...batchStatus(batch), filename: job.filename, error: job.state === 'failed' ? job.error : null };
+        return { ...status(), filename: job.filename, error: job.state === 'failed' ? job.error : null };
       }
       if (message.type === 'downloads.stop') {
         batch.running = false;
@@ -253,8 +329,8 @@ function installDownloadManager(api) {
         await save();
         await Promise.all(activeIds.map((id) => api.downloads.cancel(id).catch(() => {})));
       }
-      return batchStatus(batch);
-    }).then(sendResponse, (error) => sendResponse({ ...batchStatus(batch), error: error.message }));
+      return status();
+    }).then(sendResponse, (error) => sendResponse({ ...status(), error: error.message }));
     return true;
   });
 }

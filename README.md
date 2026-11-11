@@ -24,6 +24,12 @@ browser packages are also generated at `dist/ripterest-chrome.zip` and `dist/rip
 5. select individual images or select all, then download. filenames use image descriptions and pin ids where available.
 6. downloads continue after the popup closes. reopen it for progress or to cancel the remaining batch.
 
+once every selected image has finished saving, the download button becomes disabled and reads **downloaded selected**. selecting unsaved images or changing the destination folder enables it again. failed or cancelled downloads remain available to retry.
+
+the toolbar icon shows the number of downloads remaining, then a green check when the batch finishes. an orange `!` means files failed or were cancelled. hover over the icon for the exact saved/total count. this updates while the popup is closed and is restored after a browser restart.
+
+completed downloads are remembered by image and destination folder, including earlier batches. the popup waits for that saved state before enabling its download button. up to 10,000 completed image/folder pairs are kept locally; this records successful saves, without monitoring files deleted or moved afterward.
+
 ## individual downloads and folders
 
 open a pin to use the visible **download** button next to its share/menu controls. it queues the main pin image, tries the original size, and falls back to the largest discovered version. related images remain available in the batch popup. the page button uses the same folder preference as the popup.

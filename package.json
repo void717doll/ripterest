@@ -2,6 +2,7 @@
   "name": "ripterest",
   "version": "0.2.0",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "build": "python3 tools/build.py",
     "test": "node tests/run.js",

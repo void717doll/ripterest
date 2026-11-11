@@ -56,6 +56,10 @@ npm run build
 
 shared plain javascript lives in `extension/`. `tools/build.py` creates separate manifests for chrome's service worker and firefox's background script. see the [background manifest documentation](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/background) and [downloads api](https://developer.chrome.com/docs/extensions/reference/api/downloads).
 
-the generated logo master is `artwork/ripterest.png`; toolbar icons are exported at 16, 32, 48, and 128 pixels in `extension/icons/` and used in both manifests and the popup. the logo was made with the built-in imagegen tool; its generation prompts are in `artwork/logo-prompt.txt`.
+the generated logo master is `artwork/ripterest.png`; toolbar icons are exported at 16, 32, 48, and 128 pixels in `extension/icons/` and used in both manifests and the popup.
 
 tests use mocked extension apis and a small dom fixture. before release, check an actual pinterest feed in both browsers: scroll collection, original/fallback downloads, popup closure, cancellation, navigation, and cleanup on/off. automated checks do not prove compatibility with live pinterest.
+
+## license
+
+licensed under the [MIT License](LICENSE).

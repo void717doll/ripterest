@@ -1,0 +1,11 @@
+html[data-ripterest-minimal] *,
+html[data-ripterest-minimal] *::before,
+html[data-ripterest-minimal] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+
+html[data-ripterest-minimal] [data-test-id="pin"] {
+  box-shadow: none !important;
+}

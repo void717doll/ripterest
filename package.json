@@ -1,0 +1,10 @@
+{
+  "name": "ripterest",
+  "version": "0.2.0",
+  "private": true,
+  "scripts": {
+    "build": "python3 tools/build.py",
+    "test": "node tests/run.js",
+    "check": "node --check extension/background.js && node --check extension/content.js && node --check extension/cleanup.js && node --check extension/cleanup-network.js && node --check extension/popup.js"
+  }
+}

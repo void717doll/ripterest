@@ -1,0 +1,217 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "pinterest.com",
+        "pinterest.co.uk",
+        "pinterest.ca",
+        "pinterest.de",
+        "pinterest.fr",
+        "pinterest.es",
+        "pinterest.it",
+        "pinterest.com.au",
+        "pinterest.jp",
+        "pinterest.co.kr",
+        "pinterest.com.mx",
+        "pinterest.com.br",
+        "pinterest.pt",
+        "pinterest.at",
+        "pinterest.ch",
+        "pinterest.cl",
+        "pinterest.dk",
+        "pinterest.se",
+        "pinterest.nz",
+        "pinterest.ie",
+        "pinterest.nl",
+        "pinterest.be",
+        "pinterest.info",
+        "pinterest.ph",
+        "pinterest.ru"
+      ],
+      "requestDomains": [
+        "doubleclick.net",
+        "googlesyndication.com",
+        "google-analytics.com",
+        "googletagmanager.com"
+      ],
+      "resourceTypes": [
+        "script",
+        "xmlhttprequest",
+        "ping",
+        "image",
+        "sub_frame",
+        "other"
+      ]
+    }
+  },
+  {
+    "id": 2,
+    "priority": 1,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "pinterest.com",
+        "pinterest.co.uk",
+        "pinterest.ca",
+        "pinterest.de",
+        "pinterest.fr",
+        "pinterest.es",
+        "pinterest.it",
+        "pinterest.com.au",
+        "pinterest.jp",
+        "pinterest.co.kr",
+        "pinterest.com.mx",
+        "pinterest.com.br",
+        "pinterest.pt",
+        "pinterest.at",
+        "pinterest.ch",
+        "pinterest.cl",
+        "pinterest.dk",
+        "pinterest.se",
+        "pinterest.nz",
+        "pinterest.ie",
+        "pinterest.nl",
+        "pinterest.be",
+        "pinterest.info",
+        "pinterest.ph",
+        "pinterest.ru"
+      ],
+      "urlFilter": "||s.pinimg.com/ct/",
+      "resourceTypes": [
+        "script",
+        "xmlhttprequest",
+        "ping",
+        "image"
+      ]
+    }
+  },
+  {
+    "id": 3,
+    "priority": 1,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "pinterest.com",
+        "pinterest.co.uk",
+        "pinterest.ca",
+        "pinterest.de",
+        "pinterest.fr",
+        "pinterest.es",
+        "pinterest.it",
+        "pinterest.com.au",
+        "pinterest.jp",
+        "pinterest.co.kr",
+        "pinterest.com.mx",
+        "pinterest.com.br",
+        "pinterest.pt",
+        "pinterest.at",
+        "pinterest.ch",
+        "pinterest.cl",
+        "pinterest.dk",
+        "pinterest.se",
+        "pinterest.nz",
+        "pinterest.ie",
+        "pinterest.nl",
+        "pinterest.be",
+        "pinterest.info",
+        "pinterest.ph",
+        "pinterest.ru"
+      ],
+      "resourceTypes": [
+        "media"
+      ]
+    }
+  },
+  {
+    "id": 4,
+    "priority": 1,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "pinterest.com",
+        "pinterest.co.uk",
+        "pinterest.ca",
+        "pinterest.de",
+        "pinterest.fr",
+        "pinterest.es",
+        "pinterest.it",
+        "pinterest.com.au",
+        "pinterest.jp",
+        "pinterest.co.kr",
+        "pinterest.com.mx",
+        "pinterest.com.br",
+        "pinterest.pt",
+        "pinterest.at",
+        "pinterest.ch",
+        "pinterest.cl",
+        "pinterest.dk",
+        "pinterest.se",
+        "pinterest.nz",
+        "pinterest.ie",
+        "pinterest.nl",
+        "pinterest.be",
+        "pinterest.info",
+        "pinterest.ph",
+        "pinterest.ru"
+      ],
+      "requestDomains": [
+        "v.pinimg.com",
+        "v1.pinimg.com"
+      ],
+      "resourceTypes": [
+        "xmlhttprequest"
+      ]
+    }
+  },
+  {
+    "id": 5,
+    "priority": 1,
+    "action": {
+      "type": "block"
+    },
+    "condition": {
+      "initiatorDomains": [
+        "pinterest.com",
+        "pinterest.co.uk",
+        "pinterest.ca",
+        "pinterest.de",
+        "pinterest.fr",
+        "pinterest.es",
+        "pinterest.it",
+        "pinterest.com.au",
+        "pinterest.jp",
+        "pinterest.co.kr",
+        "pinterest.com.mx",
+        "pinterest.com.br",
+        "pinterest.pt",
+        "pinterest.at",
+        "pinterest.ch",
+        "pinterest.cl",
+        "pinterest.dk",
+        "pinterest.se",
+        "pinterest.nz",
+        "pinterest.ie",
+        "pinterest.nl",
+        "pinterest.be",
+        "pinterest.info",
+        "pinterest.ph",
+        "pinterest.ru"
+      ],
+      "urlFilter": "||connect.facebook.net/*/fbevents.js",
+      "resourceTypes": [
+        "script"
+      ]
+    }
+  }
+]

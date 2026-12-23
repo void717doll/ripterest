@@ -1,48 +1,35 @@
 # ripterest
 
-download a single pinterest image or save several pins to a folder.
+download pinterest images one at a time or save a batch to a folder.
 
-## firefox 140+
+## install
 
-run `npm run build` from the project folder. the firefox zip is in `dist/`.
+click **Code → Download ZIP** on github and extract the archive. if you cloned the repo, use that folder instead.
 
-- **zip** — open `about:debugging#/runtime/this-firefox`, click **load temporary add-on** and select `ripterest-firefox.zip`. repeat after restarting firefox.
-- **signed xpi** — open `about:addons`, click the gear, choose **install add-on from file** and select `ripterest-firefox.xpi`. it stays installed after a restart.
+### chrome
 
-## linux
+1. open `chrome://extensions` and turn on **developer mode**.
+2. click **load unpacked** and select the `extension/` folder inside ripterest.
 
-[build the linux packages](BUILD.md), then run the matching command from `dist/`.
+keep that folder in place. chrome loads the extension directly from it.
 
-**debian and ubuntu**
+### firefox 140+
 
-```sh
-sudo apt install ./ripterest_0.4.5-1_all.deb
-```
+1. open a terminal in the ripterest folder and run `python3 tools/build.py`.
+2. open `about:debugging#/runtime/this-firefox`.
+3. click **load temporary add-on** and select `dist/firefox/manifest.json`.
 
-**fedora**
+repeat steps 2 and 3 after restarting firefox. permanent installation requires a mozilla-signed xpi.
 
-```sh
-sudo dnf install ./ripterest-0.4.5-1.noarch.rpm
-```
+## download images
 
-restart the browser. in google chrome, approve ripterest if prompted. for firefox, follow the steps above using the bundled file for your package.
+- **one pin** — open the pin and click **download** next to the share button.
+- **multiple pins** — open a board, search or feed and click ripterest in the browser toolbar. choose **load more images** if needed, select the images and click **download selected**.
 
-- default package — select `/usr/share/ripterest/firefox/manifest.json` as the temporary add-on.
-- package built with `--xpi` — if ripterest is missing from `about:addons`, install this file:
+downloads continue when you close the popup. look for the `ripterest/` folder inside your browser’s downloads folder.
 
-```text
-/usr/share/mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}/ripterest@local.extension.xpi
-```
+## development
 
-## chrome on other systems
+github actions runs only `npm run check` on pushes and pull requests. run `npm test` locally for regression tests.
 
-run `npm run build`. open `chrome://extensions`, enable **developer mode**, click **load unpacked** and select `dist/chrome/`.
-
-## download pins
-
-- on a pin, click **download** next to the share button.
-- on a board, open ripterest in the toolbar. click **load more** to scroll for more pins, select images and click **download selected**.
-
-files go under `Downloads/ripterest/` by default. closing the popup keeps downloads running. ripterest saves folder preferences and download history locally.
-
-[local packaging](BUILD.md) · [license](LICENSE)
+[local packaging instructions](BUILD.md) · [license](LICENSE)

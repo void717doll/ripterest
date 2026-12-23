@@ -42,8 +42,10 @@ jobs:
           WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
           WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
         run: |
-          : "${WEB_EXT_API_KEY:?add the mozilla issuer as WEB_EXT_API_KEY in actions secrets}"
-          : "${WEB_EXT_API_SECRET:?add the mozilla secret as WEB_EXT_API_SECRET in actions secrets}"
+          if [[ -z "$WEB_EXT_API_KEY" || -z "$WEB_EXT_API_SECRET" ]]; then
+            echo "skipping firefox signing. publishing the temporary build."
+            exit 0
+          fi
           npx --yes web-ext@10.10.0 sign --channel unlisted --source-dir dist/firefox --artifacts-dir dist/signed --timeout 900000
           mv dist/signed/*.xpi dist/ripterest-firefox.xpi
       - name: restore release key
@@ -62,7 +64,7 @@ jobs:
         shell: bash
         run: |
           firefox=dist/ripterest-firefox.zip
-          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+          if [[ -f dist/ripterest-firefox.xpi ]]; then
             firefox=dist/ripterest-firefox.xpi
             python3 tools/linux.py --xpi "$firefox"
           else
@@ -102,7 +104,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c SHA256SUMS
+          notes="firefox zip is temporary. load it through about:debugging after each restart."
+          if [[ -f ripterest-firefox.xpi ]]; then
+            notes="install ripterest-firefox.xpi in firefox. the deb and rpm include the same signed file."
+          fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --generate-notes --title "ripterest $GITHUB_REF_NAME" \
-            --notes "install ripterest-firefox.xpi in firefox. the deb and rpm include the same signed file." \
-            *.deb *.rpm *.zip ripterest-firefox.xpi SHA256SUMS
+            --notes "$notes" ripterest* SHA256SUMS

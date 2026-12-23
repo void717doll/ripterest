@@ -6,8 +6,8 @@ a small chrome/firefox extension for downloading pinterest images individually o
 
 download one package from [github releases](https://github.com/void717doll/ripterest/releases) or build it locally. run the matching command in the download directory, then fully restart the browser.
 
-- debian or ubuntu — `sudo apt install ./ripterest_0.4.1-1_all.deb`
-- fedora — `sudo dnf install ./ripterest-0.4.1-1.noarch.rpm`
+- debian or ubuntu — `sudo apt install ./ripterest_0.4.2-1_all.deb`
+- fedora — `sudo dnf install ./ripterest-0.4.2-1.noarch.rpm`
 
 **chrome** picks up the [local extension](https://developer.chrome.com/docs/extensions/how-to/distribute/install-extensions#linux) at startup. approve it if prompted. this applies to native google chrome installations.
 
@@ -84,9 +84,9 @@ npm run build
 
 ### github builds and releases
 
-pushes, pull requests and manual runs of `build` produce one downloadable artifact with both browser zips, deb, rpm and `SHA256SUMS`. ordinary builds use a new chrome key each run. use release packages for upgrades.
+pushes, pull requests and manual runs of `build` produce one downloadable artifact with both browser zips, deb, rpm and `SHA256SUMS`. without a saved key, each build generates a new chrome extension id. chrome treats it as a separate extension and keeps its settings separate.
 
-1. once, save the original private key as the repository actions secret `CHROME_PEM` with `gh secret set CHROME_PEM < .keys/chrome.pem`. restrict creation of `v*` tags to trusted maintainers.
+1. optionally, for a stable chrome id across releases, save the original private key as the repository actions secret `CHROME_PEM` with `gh secret set CHROME_PEM < .keys/chrome.pem`. restrict creation of `v*` tags to trusted maintainers.
 2. push the tested commit to github. check that the manifest and package versions match.
 3. tag that commit and push the tag.
 
@@ -96,7 +96,7 @@ git tag "$tag"
 git push origin "$tag"
 ```
 
-the tag build requires the key and a matching version. after checks pass, it publishes the four downloads and checksums to github releases. firefox remains unsigned. verify all four downloaded files with `sha256sum -c SHA256SUMS`.
+the tag build requires a matching version. after checks pass, it publishes the four downloads and checksums to github releases. firefox remains unsigned. verify all four downloaded files with `sha256sum -c SHA256SUMS`.
 
 shared plain javascript lives in `extension/`. `tools/build.py` creates separate manifests for chrome's service worker and firefox's background script. see the [background manifest documentation](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/background) and [downloads api](https://developer.chrome.com/docs/extensions/reference/api/downloads).
 

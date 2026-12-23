@@ -40,7 +40,10 @@ jobs:
         env:
           CHROME_PEM: ${{ secrets.CHROME_PEM }}
         run: |
-          : "${CHROME_PEM:?set the CHROME_PEM repository secret before releasing}"
+          if [[ -z "$CHROME_PEM" ]]; then
+            echo "::warning::CHROME_PEM is unset. this build will generate a new chrome extension id."
+            exit 0
+          fi
           umask 077
           mkdir -p .keys
           printf '%s\n' "$CHROME_PEM" > .keys/chrome.pem

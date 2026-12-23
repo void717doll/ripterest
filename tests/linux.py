@@ -17,7 +17,8 @@ assert crx.read_bytes()[:8] == b"Cr24\x03\x00\x00\x00"
 with ZipFile(crx) as archive:
     assert json.loads(archive.read("manifest.json"))["version"] == version
 
-if len(sys.argv) == 3:
+if len(sys.argv) == 3 and Path(sys.argv[2]).suffix == ".xpi":
+    assert not (share / "ripterest/firefox").exists()
     xpi, = (share / "mozilla/extensions").glob("*/ripterest@local.extension.xpi")
     assert xpi.read_bytes() == Path(sys.argv[2]).read_bytes()
 else:

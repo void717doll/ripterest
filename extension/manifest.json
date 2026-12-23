@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ripterest",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "description": "download pinterest images individually or in batches, with named folders for each page.",
   "minimum_chrome_version": "109",
   "permissions": [

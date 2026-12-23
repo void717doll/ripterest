@@ -35,6 +35,17 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y rpm rpm2cpio cpio
+      - run: npm run build
+      - name: sign firefox for self-distribution
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
+          WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
+        run: |
+          : "${WEB_EXT_API_KEY:?add the mozilla issuer as WEB_EXT_API_KEY in actions secrets}"
+          : "${WEB_EXT_API_SECRET:?add the mozilla secret as WEB_EXT_API_SECRET in actions secrets}"
+          npx --yes web-ext@10.10.0 sign --channel unlisted --source-dir dist/firefox --artifacts-dir dist/signed --timeout 900000
+          mv dist/signed/*.xpi dist/ripterest-firefox.xpi
       - name: restore release key
         if: github.event_name == 'push' && github.ref_type == 'tag'
         env:
@@ -50,18 +61,24 @@ jobs:
       - name: build and verify downloads
         shell: bash
         run: |
-          npm run build:linux
+          firefox=dist/ripterest-firefox.zip
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            firefox=dist/ripterest-firefox.xpi
+            python3 tools/linux.py --xpi "$firefox"
+          else
+            python3 tools/linux.py
+          fi
           deb="dist/ripterest_${VERSION}-1_all.deb"
           rpm="dist/ripterest-${VERSION}-1.noarch.rpm"
           mkdir -p check/deb check/rpm dist/release
           dpkg-deb -x "$deb" check/deb
           rpm2cpio "$rpm" | (cd check/rpm && cpio -id)
           diff -r check/deb check/rpm
-          python3 tests/linux.py check/deb
-          python3 tests/linux.py check/rpm
-          cp "$deb" "$rpm" dist/ripterest-{chrome,firefox}.zip dist/release/
+          python3 tests/linux.py check/deb "$firefox"
+          python3 tests/linux.py check/rpm "$firefox"
+          cp "$deb" "$rpm" dist/ripterest-chrome.zip "$firefox" dist/release/
           cd dist/release
-          sha256sum *.deb *.rpm *.zip > SHA256SUMS
+          sha256sum ripterest* > SHA256SUMS
       - uses: actions/upload-artifact@v7
         with:
           name: ripterest-${{ env.VERSION }}
@@ -87,5 +104,5 @@ jobs:
           sha256sum -c SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --verify-tag --generate-notes --title "ripterest $GITHUB_REF_NAME" \
-            --notes "firefox builds are unsigned and load temporarily. see the readme for installation." \
-            *.deb *.rpm *.zip SHA256SUMS
+            --notes "install ripterest-firefox.xpi in firefox. the deb and rpm include the same signed file." \
+            *.deb *.rpm *.zip ripterest-firefox.xpi SHA256SUMS

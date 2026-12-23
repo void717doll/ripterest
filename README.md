@@ -2,7 +2,33 @@
 
 a small chrome/firefox extension for downloading pinterest images individually or in batches, organized into named folders.
 
-## install
+## linux packages
+
+install one package from the project root, then fully restart the browser.
+
+- debian or ubuntu — `sudo apt install ./dist/ripterest_0.4.0-1_all.deb`
+- fedora — `sudo dnf install ./dist/ripterest-0.4.0-1.noarch.rpm`
+
+**chrome** picks up the [local extension](https://developer.chrome.com/docs/extensions/how-to/distribute/install-extensions#linux) at startup. approve it if prompted. this applies to native google chrome installations.
+
+**firefox 140+** requires [mozilla signing](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/) for permanent installs. the default package includes a temporary build. open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `/usr/share/ripterest/firefox/manifest.json` after each restart.
+
+### build linux packages
+
+requires npm, python 3, openssl, chrome or chromium, and the package tools for your target. use `dpkg-deb` for deb and `rpmbuild` for rpm. set `CHROME` to the browser executable if needed.
+
+```sh
+npm run build:linux -- --format deb
+npm run build:linux -- --format rpm
+```
+
+omit `--format` to build both. keep `.keys/chrome.pem` private and back it up. reuse it for upgrades to preserve the chrome extension id.
+
+for permanent firefox installs, submit `dist/ripterest-firefox.zip` for unlisted signing. no public listing is needed. rebuild with the returned file using `npm run build:linux -- --xpi /path/to/signed.xpi`. the builder checks the id, version and signature file. firefox verifies the signature. on builds that don't discover system extensions, use **Install Add-on From File** in `about:addons` and select `/usr/share/mozilla/extensions/{ec8030f7-c20a-464f-9b0e-13a3a9e97384}/ripterest@local.extension.xpi`.
+
+remove with `sudo apt remove ripterest` or `sudo dnf remove ripterest`. remove any manually installed copy in the browser too.
+
+## install from source
 
 requires python 3 to package. node 16+ is only needed for development checks. no dependencies or package installation needed.
 
